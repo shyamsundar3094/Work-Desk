@@ -1,0 +1,353 @@
+// This is your Prisma schema file
+// WorkDesk - IT Professional Suite
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ───────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LeadSource {
+  LINKEDIN
+  REFERRAL
+  COLD_CALL
+  WEBSITE
+  OTHER
+}
+
+enum LeadCategory {
+  HOT
+  WARM
+  COLD
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  INTERESTED
+  NEGOTIATION
+  CONVERTED
+  LOST
+}
+
+enum DemoMode {
+  ONLINE
+  OFFLINE
+}
+
+enum DemoStatus {
+  SCHEDULED
+  DONE
+  CANCELLED
+  RESCHEDULED
+}
+
+enum DocStatus {
+  DRAFT
+  SENT
+  APPROVED
+  REJECTED
+}
+
+enum ProjectStatus {
+  SCHEDULED
+  ONGOING
+  COMPLETED
+  HANDED_OVER
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum NotificationSection {
+  BDE
+  BA
+  PC
+}
+
+// ─── MODELS ──────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(MEMBER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  member    Member?
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+model Member {
+  id          String       @id @default(uuid())
+  userId      String       @unique
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName    String
+  email       String       @unique
+  phone       String?
+  dateOfBirth DateTime
+  designation String?
+  profilePhoto String?
+  status      MemberStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  assignedLeads     Lead[]           @relation("LeadAssignee")
+  assignedDemos     Demo[]           @relation("DemoAssignee")
+  projectMemberships ProjectMember[]
+  managedProjects   Project[]        @relation("ProjectManager")
+  assignedTasks     Task[]           @relation("TaskAssignee")
+  taskComments      TaskComment[]
+  notifications     Notification[]
+  chatMessages      ChatMessage[]
+
+  @@map("members")
+}
+
+model Lead {
+  id           String       @id @default(uuid())
+  leadName     String
+  company      String
+  email        String
+  phone        String?
+  source       LeadSource
+  category     LeadCategory
+  status       LeadStatus   @default(NEW)
+  assignedToId String?
+  assignedTo   Member?      @relation("LeadAssignee", fields: [assignedToId], references: [id])
+  notes        String?
+  followupDate DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  followupLogs FollowupLog[]
+  demos        Demo[]
+  documents    Documentation[]
+
+  @@map("leads")
+}
+
+model FollowupLog {
+  id        String   @id @default(uuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  note      String
+  loggedAt  DateTime @default(now())
+  loggedBy  String
+
+  @@map("followup_logs")
+}
+
+model Demo {
+  id           String     @id @default(uuid())
+  leadId       String?
+  lead         Lead?      @relation(fields: [leadId], references: [id])
+  clientName   String
+  title        String
+  description  String?
+  demoDate     DateTime
+  mode         DemoMode
+  meetingLink  String?
+  assignedToId String?
+  assignedTo   Member?    @relation("DemoAssignee", fields: [assignedToId], references: [id])
+  status       DemoStatus @default(SCHEDULED)
+  notes        String?
+  reminderSent Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("demos")
+}
+
+model Documentation {
+  id        String    @id @default(uuid())
+  title     String
+  leadId    String?
+  lead      Lead?     @relation(fields: [leadId], references: [id])
+  clientName String
+  gdocLink  String?
+  status    DocStatus @default(DRAFT)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  uploads   DocUpload[]
+
+  @@map("documentations")
+}
+
+model DocUpload {
+  id            String        @id @default(uuid())
+  documentationId String
+  documentation Documentation @relation(fields: [documentationId], references: [id], onDelete: Cascade)
+  label         String
+  fileUrl       String
+  fileType      String
+  fileSize      Int?
+  publicId      String?
+  uploadedAt    DateTime      @default(now())
+
+  @@map("doc_uploads")
+}
+
+model Project {
+  id          String        @id @default(uuid())
+  name        String
+  clientName  String
+  description String?
+  startDate   DateTime
+  endDate     DateTime
+  status      ProjectStatus @default(SCHEDULED)
+  managerId   String?
+  manager     Member?       @relation("ProjectManager", fields: [managerId], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  members     ProjectMember[]
+  tasks       Task[]
+  chatMessages ChatMessage[]
+  pinnedMessages PinnedMessage[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  memberId  String
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@unique([projectId, memberId])
+  @@map("project_members")
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  assigneeId  String?
+  assignee    Member?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  sprint      String?
+  priority    TaskPriority @default(MEDIUM)
+  status      TaskStatus   @default(TODO)
+  dueDate     DateTime?
+  position    Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  attachments TaskAttachment[]
+  comments    TaskComment[]
+
+  @@map("tasks")
+}
+
+model TaskAttachment {
+  id         String   @id @default(uuid())
+  taskId     String
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label      String
+  fileUrl    String
+  fileType   String
+  publicId   String?
+  uploadedAt DateTime @default(now())
+
+  @@map("task_attachments")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    Member   @relation(fields: [authorId], references: [id])
+  text      String
+  createdAt DateTime @default(now())
+
+  @@map("task_comments")
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    Member   @relation(fields: [senderId], references: [id])
+  text      String?
+  fileUrl   String?
+  fileType  String?
+  fileName  String?
+  linkUrl   String?
+  reactions Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  pinnedAs  PinnedMessage?
+
+  @@map("chat_messages")
+}
+
+model PinnedMessage {
+  id        String      @id @default(uuid())
+  projectId String
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messageId String      @unique
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  pinnedAt  DateTime    @default(now())
+
+  @@map("pinned_messages")
+}
+
+model Notification {
+  id        String              @id @default(uuid())
+  memberId  String
+  member    Member              @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  section   NotificationSection
+  message   String
+  isRead    Boolean             @default(false)
+  metadata  Json?
+  createdAt DateTime            @default(now())
+
+  @@map("notifications")
+}
